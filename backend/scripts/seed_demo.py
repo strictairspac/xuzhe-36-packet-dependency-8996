@@ -9,13 +9,15 @@ from src.database import engine
 from src.domain.fixtures import SAMPLE
 from src.domain.inputs import Payload
 from src.encoding import checksum, now_ms
-from src.models import inputs, users
+from src.models import inputs, log_transactions, users
+from src.repositories.batches import _admit
 from src.repositories.seed import insert_if_missing
 from src.security.passwords import hash_password
 
 
 def seed() -> dict:
-    parsed = Payload.model_validate(SAMPLE).model_dump(mode="json")
+    parsed = Payload.model_validate(SAMPLE)
+    stored = parsed.model_dump(mode="json")
     with engine.begin() as connection:
         for role in Role:
             email = f"{role}@demo.local"
@@ -26,11 +28,13 @@ def seed() -> dict:
         demo_id = str(uuid5(NAMESPACE_URL, f"{PROJECT}/demo"))
         insert_if_missing(connection, inputs, {
             "id": demo_id, "label": "交班样本", "owner": "admin@demo.local",
-            "checksum": checksum(parsed), "payload": parsed, "is_demo": True, "created_at_ms": now_ms(),
+            "checksum": checksum(stored), "payload": stored, "is_demo": True, "created_at_ms": now_ms(),
         }, "id")
+        _admit(connection, demo_id, parsed)
         return {
             "users": connection.scalar(select(func.count()).select_from(users)),
             "batches": connection.scalar(select(func.count()).select_from(inputs)),
+            "transactions": connection.scalar(select(func.count()).select_from(log_transactions)),
             "sample_id": demo_id,
         }
 
